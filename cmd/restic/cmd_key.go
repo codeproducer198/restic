@@ -59,7 +59,8 @@ func listKeys(ctx context.Context, s *repository.Repository, gopts GlobalOptions
 	var m sync.Mutex
 	var keys []keyInfo
 
-	err := restic.ParallelList(ctx, s.Backend(), restic.KeyFile, s.Connections(), func(ctx context.Context, id restic.ID, size int64) error {
+	keyBe := repository.GetKeyBackend(ctx, s) // #TSC
+	err := restic.ParallelList(ctx, keyBe, restic.KeyFile, s.Connections(), func(ctx context.Context, id restic.ID, size int64) error {
 		k, err := repository.LoadKey(ctx, s, id)
 		if err != nil {
 			Warnf("LoadKey() failed: %v\n", err)
@@ -150,7 +151,8 @@ func deleteKey(ctx context.Context, repo *repository.Repository, id restic.ID) e
 	}
 
 	h := restic.Handle{Type: restic.KeyFile, Name: id.String()}
-	err := repo.Backend().Remove(ctx, h)
+	keyBe := repository.GetKeyBackend(ctx, repo) // #TSC
+	err := keyBe.Remove(ctx, h)
 	if err != nil {
 		return err
 	}
@@ -177,7 +179,8 @@ func changePassword(ctx context.Context, repo *repository.Repository, gopts Glob
 	}
 
 	h := restic.Handle{Type: restic.KeyFile, Name: oldID.String()}
-	err = repo.Backend().Remove(ctx, h)
+	keyBe := repository.GetKeyBackend(ctx, repo) // #TSC
+	err = keyBe.Remove(ctx, h)
 	if err != nil {
 		return err
 	}
@@ -237,7 +240,8 @@ func runKey(ctx context.Context, gopts GlobalOptions, args []string) error {
 			return err
 		}
 
-		id, err := restic.Find(ctx, repo.Backend(), restic.KeyFile, args[1])
+		keyBe := repository.GetKeyBackend(ctx, repo) // #TSC
+		id, err := restic.Find(ctx, keyBe, restic.KeyFile, args[1])
 		if err != nil {
 			return err
 		}

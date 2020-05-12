@@ -14,6 +14,8 @@ import (
 	"github.com/restic/restic/internal/backend"
 	"github.com/restic/restic/internal/crypto"
 	"github.com/restic/restic/internal/debug"
+
+	"github.com/restic/restic/internal/backend/local"
 )
 
 var (
@@ -58,6 +60,10 @@ var (
 // createMasterKey creates a new master key in the given backend and encrypts
 // it with the password.
 func createMasterKey(ctx context.Context, s *Repository, password string) (*Key, error) {
+	// #TSC
+	debug.Log("create a master key for %v", s.be)
+	CreateLocalKeyFolderIfNecessary()
+
 	return AddKey(ctx, s, password, "", "", nil)
 }
 
@@ -136,7 +142,16 @@ func SearchKey(ctx context.Context, s *Repository, password string, maxKeys int,
 	defer cancel()
 
 	// try at most maxKeys keys in repo
-	err = s.List(listCtx, restic.KeyFile, func(id restic.ID, size int64) error {
+	// #TSC i can't use the original s.List() call, because i need to use my key.Be
+	// 		so use the keyBe.List with the function from the original code and the ParseID fragment
+	keyBe := GetKeyBackend(ctx, s) // #TSC
+	err = keyBe.List(listCtx, restic.KeyFile, func(fi restic.FileInfo) error {
+		id, err := restic.ParseID(fi.Name)
+		if err != nil {
+			debug.Log("unable to parse %v as an ID", fi.Name)
+			return nil
+		}
+
 		checked++
 		if maxKeys > 0 && checked > maxKeys {
 			return ErrMaxKeysReached
@@ -179,7 +194,8 @@ func SearchKey(ctx context.Context, s *Repository, password string, maxKeys int,
 // LoadKey loads a key from the backend.
 func LoadKey(ctx context.Context, s *Repository, id restic.ID) (k *Key, err error) {
 	h := restic.Handle{Type: restic.KeyFile, Name: id.String()}
-	data, err := backend.LoadAll(ctx, nil, s.be, h)
+	keyBe := GetKeyBackend(ctx, s) // #TSC
+	data, err := backend.LoadAll(ctx, nil, keyBe, h)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +291,8 @@ func AddKey(ctx context.Context, s *Repository, password, username, hostname str
 		Name: id.String(),
 	}
 
-	err = s.be.Save(ctx, h, restic.NewByteReader(buf, s.be.Hasher()))
+	keyBe := GetKeyBackend(ctx, s) // #TSC
+	err = keyBe.Save(ctx, h, restic.NewByteReader(buf, s.be.Hasher()))
 	if err != nil {
 		return nil, err
 	}
@@ -300,4 +317,54 @@ func (k Key) ID() restic.ID {
 // Valid tests whether the mac and encryption keys are valid (i.e. not zero)
 func (k *Key) Valid() bool {
 	return k.user.Valid() && k.master.Valid()
+}
+
+// #TSC
+// if the env-variable is set, the keys are received from the "local"-repository behind the env-var.
+// if the folder not exists, the program will exit with an error-code
+// it fakes a local_backend, open it and returns it
+// it the env-var is not set, the backend from the "remote"-repository is returned
+func GetKeyBackend(ctx context.Context, s *Repository) restic.Backend {
+	var be restic.Backend
+
+	if path := os.Getenv("RESTIC_KEYSPATH"); path != "" {
+		debug.Log("RESTIC_KEYSPATH used with path %s\n", path)
+
+		kconfig := local.Config{Path: path, Layout: "default", Connections: 2}
+		if _, err := os.Stat(kconfig.Path); err != nil {
+			fmt.Fprintf(os.Stderr, "Can't find local folder on path %s (%v)\n", kconfig.Path, err)
+			os.Exit(1)
+		}
+
+		var err error
+		be, err = local.Open(ctx, kconfig)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Can't open %s (%v)\n", kconfig.Path, err)
+			os.Exit(1)
+		}
+	} else {
+		be = s.Backend()
+	}
+
+	debug.Log("Use key backend %v", be)
+
+	return be
+}
+
+// #TSC
+// if local keys are required, here the folder was created
+// only be done by the creation of a master-key = init of a repository
+func CreateLocalKeyFolderIfNecessary() {
+	if path := os.Getenv("RESTIC_KEYSPATH"); path != "" {
+		debug.Log("RESTIC_KEYSPATH used with path %s\n", path)
+
+		if _, err := os.Stat(path); err != nil {
+			debug.Log("creating new local folder %s\n", path)
+			mkdirErr := os.MkdirAll(path, backend.DefaultModes.Dir)
+			if mkdirErr != nil {
+				fmt.Fprintf(os.Stderr, "Can't create local folder on path %s (%v)\n", path, mkdirErr)
+				os.Exit(1)
+			}
+		}
+	}
 }
