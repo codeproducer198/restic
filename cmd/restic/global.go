@@ -439,7 +439,9 @@ func OpenRepository(ctx context.Context, opts GlobalOptions) (*repository.Reposi
 	}
 
 	report := func(msg string, err error, d time.Duration) {
-		Warnf("%v returned error, retrying after %v: %v\n", msg, d, err)
+		// #TSC add time to error-log
+		currentTime := time.Now()
+		Warnf("%v: %v returned error, retrying after %v: %v\n", currentTime.Format("2006.01.02 15:04:05"), msg, d, err)
 	}
 	success := func(msg string, retries int) {
 		Warnf("%v operation successful after %d retries\n", msg, retries)
