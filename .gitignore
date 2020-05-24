@@ -1,3 +1,10 @@
 /restic
 /.vagrant
 /.vscode
+restic.code-workspace
+/wrapper/LOCALCONF
+/wrapper/restic.conf
+/wrapper/cachedir
+/wrapper/log.txt
+/wrapper/rclone
+/restic_linux_*
