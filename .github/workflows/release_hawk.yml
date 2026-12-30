@@ -1,0 +1,51 @@
+
+name: Build and Release Go Application
+
+on:
+  push:
+    tags:
+      - 'v*_Hawk'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.3'
+          check-latest: false
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build Linux amd64
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p dist
+          go build -ldflags "-s -w" -o dist/restic_linux_amd64 ./cmd/restic
+
+      - name: Build Windows
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: |
+          go build -ldflags "-s -w" -o dist/restic_win_amd64.exe ./cmd/restic
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
